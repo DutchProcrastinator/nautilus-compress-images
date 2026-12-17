@@ -1,0 +1,11 @@
+# test artifacts
+*-compressed.*
+/tmp/
+# OS / editor / secrets
+.DS_Store
+*.swp
+.env
+.env.local
+.vscode/
+.idea/
+.claude/settings.local.json

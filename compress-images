@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Nautilus script: compress selected JPEG/PNG images to <name>-compressed.<ext>
+# Copyright (C) 2026 DutchProcrastinator — GPL-3.0-or-later
+export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
+log="$HOME/.cache/compress-images.log"
+exec 2>>"$log"
+echo "--- $(date) ---" >&2
+
+ok=0; skipped=(); failed=()
+for file in "$@"; do
+    [ -f "$file" ] || continue
+    ext="${file##*.}"
+    base="${file%.*}"
+    out="${base}-compressed.${ext}"
+    name="$(basename "$file")"
+
+    case "${ext,,}" in
+        jpg|jpeg)
+            # Remember rotation, strip all metadata (GPS, camera info), keep colour profile
+            orient=""
+            command -v exiv2 >/dev/null && orient=$(exiv2 -q -K Exif.Image.Orientation -Pv pr "$file" 2>/dev/null)
+            if cp -f "$file" "$out" && jpegoptim --max=82 --strip-all --keep-icc "$out" >&2; then
+                [ -n "$orient" ] && exiv2 -q -M "set Exif.Image.Orientation Short $orient" mo "$out" >&2
+                ok=$((ok+1))
+            else
+                failed+=("$name")
+            fi
+            ;;
+        png)
+            # Skip images that can't reach quality 65 rather than degrade them visibly
+            pngquant --force --skip-if-larger --quality=65-85 --output "$out" "$file"
+            case $? in
+                0)     ok=$((ok+1)) ;;
+                98|99) skipped+=("$name"); echo "skipped $name (would lose too much quality / not smaller)" >&2 ;;
+                *)     failed+=("$name") ;;
+            esac
+            ;;
+    esac
+done
+
+msg="Compressed $ok image(s)."
+[ ${#skipped[@]} -gt 0 ] && msg+=" Skipped (would lose quality): ${skipped[*]}."
+if [ ${#failed[@]} -gt 0 ]; then
+    notify-send -u critical "Image Compression" "$msg Failed: ${failed[*]}. See $log"
+else
+    notify-send "Image Compression" "$msg"
+fi
